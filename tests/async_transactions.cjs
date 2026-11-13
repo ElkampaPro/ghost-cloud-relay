@@ -52,7 +52,7 @@ const atomic=require('../atomic-json-store'),{createStorageCodec}=require('../st
         let healthTimer;
         try {
             const health=await Promise.race([call('GET','/api/health'),new Promise((_,reject)=>healthTimer=setTimeout(()=>reject(Error('Health endpoint blocked behind storage')),1000))]);
-            assert.equal(health.status,200);assert.equal(health.payload.build,'relay-async-storage-v59-safe-20261028');
+            assert.equal(health.status,200);assert.equal(health.payload.build,'relay-recovery-fixes-20261113');
         } finally {clearTimeout(healthTimer);}
         const second=call('POST','/api/messages/incoming',{peerId:'42',message:{id:'b',text:'two'}});
         release();assert.equal((await first).status,200);assert.equal((await second).status,200);

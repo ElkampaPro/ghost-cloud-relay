@@ -989,6 +989,9 @@ function connectAccountSocket(accKey, cookies, utk, userAgent) {
         const existing = accountSockets.get(accKey);
         const credentialsMatch = existing.utk === utk && areCookiesEquivalent(existing.cookies, cookies);
 
+        // Pause every reconnect path until the expired credentials change.
+        if (credentialsMatch && existing.authExpired) return null;
+
         if (credentialsMatch && existing.socket) {
             if (cookies && existing.cookies !== cookies) {
                 existing.cookies = cookies;
@@ -1444,11 +1447,11 @@ function startPollingEngine() {
         let hasActiveTarget = false;
         for (const [accKey, acc] of Object.entries(accountSessions)) {
             if (acc && !acc.revoked && acc.cookies && acc.utk) {
+                hasActiveTarget = true;
                 const entry = accountSockets.get(accKey);
                 if (entry && entry.authExpired) {
                     continue; // Skip reconnecting on expired/unauthorized account until updated
                 }
-                hasActiveTarget = true;
                 const isConnecting = entry && entry.connecting && (Date.now() - (entry.connectingStartedAt || 0) < 12000);
                 if (!isConnecting && (!entry || !entry.connected || !entry.socket || !entry.socket.connected)) {
                     console.log(`[Socket Watchdog] Socket dropped or idle for account ${accKey}. Reconnecting account ${accKey}...`);
@@ -2055,7 +2058,7 @@ app.get('/api/health', (req, res) => {
         status: ready ? 'healthy' : 'degraded',
         uptime: Math.round(process.uptime()),
         service: 'ghost-cloud-relay',
-        build: 'relay-async-storage-v59-safe-20261028',
+        build: 'relay-recovery-fixes-20261113',
         checks: {
             secretConfigured: secretReady,
             storageReady: Boolean(storageHealth.ok && !transactionPending && !fatalExitScheduled)
@@ -2587,7 +2590,20 @@ app.post('/api/messages/delete-peer', requireAuth, storageRoute(async (req, res)
     const saved = await saveJsonAsync(MESSAGES_FILE, filtered);
     if (!saved) {
         if (cutoffsChanged) {
-            await saveJsonAsync(DELETION_CUTOFFS_FILE, snapshotCutoffs);
+            if (!await saveJsonAsync(DELETION_CUTOFFS_FILE, snapshotCutoffs)) {
+                // Keep the durable cutoff in memory and the pending journal
+                // on disk so runtime/startup recovery can finish the rollback.
+                storageHealth = {
+                    ok: false,
+                    error: 'Deletion rollback failure: deletion_cutoffs.json could not be restored; pending recovery required',
+                    lastIncident: new Date().toISOString()
+                };
+                return res.status(500).json({
+                    ok: false,
+                    error: 'Persistence failure while deleting peer messages and restoring deletion cutoff',
+                    storageHealth
+                });
+            }
             deletionCutoffs = snapshotCutoffs;
         }
         try { if (fs.existsSync(TRANSACTION_FILE)) fs.unlinkSync(TRANSACTION_FILE); } catch (_) {}

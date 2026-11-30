@@ -25,7 +25,6 @@ function createAtomicJsonStore(encodedKey = '') {
     const worker = new Worker(path.join(__dirname, 'atomic-json-worker.js'), { workerData: { encodedKey } });
     const pending = new Map();
     let nextId = 0, failed = null, closing = false;
-    const metrics = { writes: 0, failures: 0, lastWriteMs: 0, maxWriteMs: 0 };
     worker.unref();
     function fail(error) {
         failed = error;
@@ -55,8 +54,8 @@ function createAtomicJsonStore(encodedKey = '') {
     });
     return {
         write(file, value) {
-            const started = Date.now();
-            const request = failed || closing ? Promise.reject(failed || Error('Storage is shutting down')) : new Promise((resolve, reject) => {
+            if (failed || closing) return Promise.reject(failed || Error('Storage is shutting down'));
+            return new Promise((resolve, reject) => {
                 const id = ++nextId;
                 pending.set(id, { resolve, reject });
                 worker.ref();
@@ -68,14 +67,7 @@ function createAtomicJsonStore(encodedKey = '') {
                     reject(error);
                 }
             });
-            return request.then(result => { metrics.writes++; return result; }, error => {
-                metrics.failures++; throw error;
-            }).finally(() => {
-                metrics.lastWriteMs = Math.max(0, Date.now() - started);
-                metrics.maxWriteMs = Math.max(metrics.maxWriteMs, metrics.lastWriteMs);
-            });
         },
-        stats() { return { ...metrics }; },
         async close() {
             closing = true;
             // All production callers close the transaction queue first.

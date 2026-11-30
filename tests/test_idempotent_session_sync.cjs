@@ -46,12 +46,8 @@ const c = {
     if (n === 'path') return path;
     if (n === 'fs') return { existsSync: () => false, mkdirSync() {}, writeFileSync() {}, renameSync() {}, unlinkSync() {} };
     if (n === 'socket.io-client') return { io() { return new FakeSocket(); } };
-    if (n === './atomic-json-startup') return require('../atomic-json-startup');
     if (n === './atomic-json-store') return {createStorageTransactions:require('../atomic-json-store').createStorageTransactions,createAtomicJsonStore:()=>({write:async()=>true,close:async()=>{}})};
-    if (n === './pm-metadata') return require('../pm-metadata');
-    if (n === './storage-codec') return require('../storage-codec');
-    if (n === './request-budget') return require('../request-budget');
-    if (n === './cors-policy') return require('../cors-policy');
+    if (n.startsWith('./')) return require('../' + n.slice(2));
     throw Error(n);
   },
   __dirname: root,

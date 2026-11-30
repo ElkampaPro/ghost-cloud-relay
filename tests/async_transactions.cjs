@@ -13,7 +13,7 @@ const atomic=require('../atomic-json-store'),{createStorageCodec}=require('../st
         if(name==='dotenv')return{config(){}};if(name==='socket.io-client')return{io:()=>({on(){},onAny(){},removeAllListeners(){},disconnect(){}})};
         if(name==='./atomic-json-store')return{createStorageTransactions:atomic.createStorageTransactions,createAtomicJsonStore(k){
             const store=atomic.createAtomicJsonStore(k);stores.push(store);
-            return{close:()=>store.close(),stats:()=>store.stats(),async write(file,value){
+            return{close:()=>store.close(),async write(file,value){
                 if(failAccounts&&path.basename(file)==='accounts.json')throw Error('Injected identity write failure');
                 if(path.basename(file)==='transaction.json'){
                     if(failJournal)throw Error('Injected journal write failure');
@@ -52,7 +52,7 @@ const atomic=require('../atomic-json-store'),{createStorageCodec}=require('../st
         let healthTimer;
         try {
             const health=await Promise.race([call('GET','/api/health'),new Promise((_,reject)=>healthTimer=setTimeout(()=>reject(Error('Health endpoint blocked behind storage')),1000))]);
-            assert.equal(health.status,200);assert.equal(health.payload.build,'relay-recovery-fixes-20261113');
+            assert.equal(health.status,200);assert.equal(health.payload.build,'relay-security-hardening-20261130');
         } finally {clearTimeout(healthTimer);}
         const second=call('POST','/api/messages/incoming',{peerId:'42',message:{id:'b',text:'two'}});
         release();assert.equal((await first).status,200);assert.equal((await second).status,200);
@@ -72,9 +72,6 @@ const atomic=require('../atomic-json-store'),{createStorageCodec}=require('../st
         await assert.rejects(vm.runInContext(enroll,c),/identity persistence failed/);
         assert.equal(vm.runInContext("accountSessions['100'].utks.includes('new-alias')",c),false,'Failed identity writes cannot publish an uncommitted token');
         failAccounts=false;assert.equal(await vm.runInContext(enroll,c),'100');
-        const status=await call('GET','/api/status');
-        assert.ok(status.payload.storagePerformance.writes>0,'v59 storage metrics must include worker commits');
-        assert.ok(status.payload.storagePerformance.maxWriteMs>=0);
         // A pending recovery journal must contain every accepted batch message
         // before the HTTP acknowledgement or the next transaction may proceed.
         const journalPath=path.join(dir,'transaction.json');
